@@ -1,0 +1,43 @@
+{
+  "name": "@zhtordinary/pi-honcho-memory",
+  "version": "1.0.29",
+  "description": "Honcho long-term memory extension for Pi",
+  "homepage": "https://github.com/zhtordinary/pi-honcho-memory#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhtordinary/pi-honcho-memory.git"
+  },
+  "bugs": {
+    "url": "https://github.com/zhtordinary/pi-honcho-memory/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "UPSTREAM.md",
+    "extensions",
+    "scripts",
+    "types",
+    "tsconfig.json",
+    "package.json"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "typecheck": "node scripts/typecheck.mjs"
+  },
+  "dependencies": {
+    "@honcho-ai/sdk": "2.3.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@sinclair/typebox": "*"
+  },
+  "pi": {
+    "extensions": [
+      "extensions/index.ts"
+    ]
+  }
+}
