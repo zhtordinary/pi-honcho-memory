@@ -17,10 +17,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 26.14.0
-          registry-url: https://registry.npmjs.org
-      - name: Remove token auth for npm OIDC
-        run: sed -i '/_authToken=/d' "$NPM_CONFIG_USERCONFIG"
+          node-version: 24
+      - name: Upgrade npm for Trusted Publishing
+        run: npm install --global npm@11.21.3
+      - name: Verify npm toolchain
+        run: node --version && npm --version
       - name: Install dependencies
         run: npm install --no-save --no-package-lock --ignore-scripts --include=prod --include=peer --include=optional @earendil-works/pi-agent-core@1.9.1 @earendil-works/pi-coding-agent@1.9.1 @sinclair/typebox@0.34.52 typescript@5.9.3
       - name: Verify package tag
@@ -29,5 +30,5 @@ jobs:
         run: npm test
       - name: Typecheck
         run: npm run typecheck
-      - name: Publish with provenance
-        run: unset NODE_AUTH_TOKEN; npm publish --provenance --access public
+      - name: Publish with Trusted Publishing and provenance
+        run: env -u NODE_AUTH_TOKEN npm publish --provenance --access public --registry=https://registry.npmjs.org
