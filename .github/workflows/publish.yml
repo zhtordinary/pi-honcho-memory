@@ -27,5 +27,5 @@ jobs:
         run: npm test
       - name: Typecheck
         run: npm run typecheck
-      - name: Publish with provenance
-        run: npm publish --provenance --access public
+      - name: Stage with provenance
+        run: npm stage publish --provenance --access public
