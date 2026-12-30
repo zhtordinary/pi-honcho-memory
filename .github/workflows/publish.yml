@@ -19,6 +19,8 @@ jobs:
         with:
           node-version: 26.14.0
           registry-url: https://registry.npmjs.org
+      - name: Remove token auth for npm OIDC
+        run: sed -i '/_authToken=/d; /always-auth=/d' "$NPM_CONFIG_USERCONFIG"
       - name: Install dependencies
         run: npm install --no-save --no-package-lock --ignore-scripts --include=prod --include=peer --include=optional @earendil-works/pi-agent-core@1.9.1 @earendil-works/pi-coding-agent@1.9.1 @sinclair/typebox@0.34.52 typescript@5.9.3
       - name: Verify package tag
@@ -27,5 +29,5 @@ jobs:
         run: npm test
       - name: Typecheck
         run: npm run typecheck
-      - name: Stage with provenance
-        run: npm stage publish --provenance --access public
+      - name: Publish with provenance
+        run: npm publish --provenance --access public
