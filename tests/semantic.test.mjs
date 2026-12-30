@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm, symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { isEphemeralTestEnvironment, mergeConfigFiles, resolveConfig } from "../extensions/config.ts";
 import { classifyProject, projectSessionKey } from "../extensions/projects.ts";
-import { isGeneratedDirectorySessionKey, legacySessionKeysFor } from "../extensions/session.ts";
+import { canonicalPath, directorySessionKey, findManualSession, isGeneratedDirectorySessionKey, legacySessionKeysFor } from "../extensions/session.ts";
 
 const projects = [
   { id: "honcho-memory", name: "Honcho", aliases: ["memory plugin"] },
@@ -65,22 +66,23 @@ test("merges sessionAliases across shared and local configs and resolves unique 
     "haitao_dir_pi-web-reader_29023473",
     "haitao_dir_pi-web-reader_local",
   ]);
+  const cwd = "/test-only/pi-web-reader";
   assert.deepEqual(
-    legacySessionKeysFor("haitao_pi-web-reader", "haitao_pi-web-reader", "/Users/zibuyu/Projects/pi-web-reader", {
+    legacySessionKeysFor("haitao_pi-web-reader", "haitao_pi-web-reader", cwd, {
       peerName: "haitao",
       sessionPeerPrefix: true,
       sessionAliases: merged?.sessionAliases ?? {},
-      sessions: { "/Users/zibuyu/Projects/pi-web-reader": "pi-web-reader" },
+      sessions: { [cwd]: "pi-web-reader" },
       projectWorkspace: false,
     }),
-    ["haitao_dir_pi-web-reader_29023473", "haitao_dir_pi-web-reader_local"],
+    ["haitao_dir_pi-web-reader_29023473", "haitao_dir_pi-web-reader_local", directorySessionKey(cwd, "haitao", true)],
   );
   assert.deepEqual(
-    legacySessionKeysFor("haitao_pi-web-reader", "haitao_pi-web-reader", "/Users/zibuyu/Projects/pi-web-reader", {
+    legacySessionKeysFor("haitao_pi-web-reader", "haitao_pi-web-reader", cwd, {
       peerName: "haitao",
       sessionPeerPrefix: true,
       sessionAliases: merged?.sessionAliases ?? {},
-      sessions: { "/Users/zibuyu/Projects/pi-web-reader": "pi-web-reader" },
+      sessions: { [cwd]: "pi-web-reader" },
       projectWorkspace: true,
     }),
     [],
@@ -166,4 +168,27 @@ test("only generated directory sessions require human project enrollment", () =>
   assert.equal(isGeneratedDirectorySessionKey("dir________876b3d1d", "haitao", true), true);
   assert.equal(isGeneratedDirectorySessionKey("haitao_ai-hub", "haitao", true), false);
   assert.equal(isGeneratedDirectorySessionKey("haitao_dir_AI_Hub_e954acb5", "other", true), false);
+});
+
+test("symlink aliases share manual mappings and directory session keys", async t => {
+  const root = await mkdtemp(join(tmpdir(), "honcho-path-"));
+  const physical = join(root, "physical-project");
+  const alias = join(root, "alias-project");
+  await mkdir(physical);
+  await symlink(physical, alias, "dir");
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  assert.equal(canonicalPath(alias), canonicalPath(physical));
+  assert.equal(findManualSession(alias, { [physical]: "workspace-ops" }), "workspace-ops");
+  assert.equal(findManualSession(physical, { [alias]: "workspace-ops" }), "workspace-ops");
+  assert.equal(directorySessionKey(alias, "haitao", true), directorySessionKey(physical, "haitao", true));
+  const legacyKeys = legacySessionKeysFor("haitao_workspace-ops", "haitao_workspace-ops", alias, {
+    peerName: "haitao",
+    sessionPeerPrefix: true,
+    sessions: { [alias]: "workspace-ops" },
+    projectWorkspace: false,
+  });
+  assert.equal(legacyKeys[0], directorySessionKey(alias, "haitao", true));
+  assert.equal(legacyKeys.length, 2);
+  assert.notEqual(legacyKeys[0], legacyKeys[1]);
 });

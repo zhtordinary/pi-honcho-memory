@@ -1,3 +1,8 @@
+## 1.0.30 - 2026-12-30
+
+- Canonicalize symlink aliases and physical project paths for Honcho mappings and per-directory session keys.
+- Clarify enrollment choices as reuse of a registered project or creation of a local binding, and report cancelled enrollment instead of silently continuing.
+
 ## 1.0.29 - 2026-12-18
 
 - Add a lightweight `model-only` `honcho_enable` activator and register the 5 Honcho memory tools (`honcho_profile`, `honcho_search`, `honcho_context`, `honcho_conclude`, `honcho_seed_identity`) with `defaultActive: false` so non-memory turns avoid carrying unused schemas while keeping automatic preference recall and turn upload unchanged.

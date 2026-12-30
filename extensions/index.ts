@@ -37,6 +37,7 @@ import {
   isGeneratedDirectorySessionKey,
   projectCandidatesFor,
   projectIdentity,
+  canonicalPath,
   type ProjectCandidate,
 } from "./session.ts";
 import { projectOutboxRoot } from "./project-workspace.js";
@@ -103,6 +104,17 @@ const migrateMemoryFiles = async (handles: HonchoHandles, cwd: string): Promise<
 
 const MEMORY_ATTEMPT_ENTRY = "honcho-memory-attempt";
 const MEMORY_SCOPE_ENTRY = "honcho-memory-scope";
+const CUSTOM_PROJECT_NAME_OPTION = "自定义项目名称（建立新的本地绑定）";
+const SKIP_PROJECT_ENROLLMENT_OPTION = "本次跳过项目登记";
+
+const projectCandidateLabel = (candidate: ProjectCandidate, recommended: boolean): string => {
+  const source = candidate.source === "registry"
+    ? "复用已登记项目"
+    : candidate.source === "repository"
+      ? "按仓库名建立本地绑定"
+      : "按目录名建立本地绑定";
+  return `${recommended ? "推荐" : "候选"}：${source}：${candidate.name}（${candidate.sessionKey}）`;
+};
 
 const nonMemoryReason = (ctx: Pick<ExtensionContext, "sessionManager">): string | null => {
   if (isSubagentProcess()) return "subagent";
@@ -252,24 +264,30 @@ export default function honchoMemory(pi: ExtensionAPI): void {
       const { identity, candidates } = await projectCandidatesFor(ctx.cwd, projects, config.peerName, config.sessionPeerPrefix);
       const labels = new Map<string, ProjectCandidate>();
       const options = candidates.map((candidate, index) => {
-        const label = `${index === 0 ? "推荐：" : "使用："}${candidate.name}（${candidate.sessionKey}）`;
+        const label = projectCandidateLabel(candidate, index === 0);
         labels.set(label, candidate);
         return label;
       });
-      options.push("自定义项目名称", "本次跳过");
+      options.push(CUSTOM_PROJECT_NAME_OPTION, SKIP_PROJECT_ENROLLMENT_OPTION);
       const selected = await ctx.ui.select("登记当前项目的长期记忆名称", options);
-      if (!selected || selected === "本次跳过") {
+      if (!selected || selected === SKIP_PROJECT_ENROLLMENT_OPTION) {
         enrollmentSkipped = true;
         disabledReason = "本次已跳过项目登记；可用 /honcho:enroll 重新登记。";
+        try {
+          ctx.ui.notify("项目登记已取消，本次不会启用 Honcho；下次新建会话仍会询问。可用 /honcho:enroll 重新登记。", "warning");
+        } catch { /* the UI may have closed with the dialog */ }
         return false;
       }
 
       let candidate = labels.get(selected);
-      if (!candidate && selected === "自定义项目名称") {
+      if (!candidate && selected === CUSTOM_PROJECT_NAME_OPTION) {
         const displayName = (await ctx.ui.input("正式项目名称", candidates[0]?.name ?? "项目"))?.trim() ?? "";
         if (!displayName) {
           enrollmentSkipped = true;
           disabledReason = "本次已跳过项目登记；可用 /honcho:enroll 重新登记。";
+          try {
+            ctx.ui.notify("项目登记已取消，本次不会启用 Honcho；下次新建会话仍会询问。可用 /honcho:enroll 重新登记。", "warning");
+          } catch { /* the UI may have closed with the dialog */ }
           return false;
         }
         let id = displayName.toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
@@ -279,6 +297,9 @@ export default function honchoMemory(pi: ExtensionAPI): void {
         if (!id) {
           enrollmentSkipped = true;
           disabledReason = "本次已跳过项目登记；可用 /honcho:enroll 重新登记。";
+          try {
+            ctx.ui.notify("项目登记已取消，本次不会启用 Honcho；下次新建会话仍会询问。可用 /honcho:enroll 重新登记。", "warning");
+          } catch { /* the UI may have closed with the dialog */ }
           return false;
         }
         candidate = {
@@ -291,12 +312,15 @@ export default function honchoMemory(pi: ExtensionAPI): void {
       if (!candidate) {
         enrollmentSkipped = true;
         disabledReason = "项目登记未完成；可用 /honcho:enroll 重新登记。";
+        try {
+          ctx.ui.notify("项目登记未完成，本次不会启用 Honcho；可用 /honcho:enroll 重新登记。", "warning");
+        } catch { /* the UI may have closed with the dialog */ }
         return false;
       }
 
       await saveProjectMapping(identity.key, candidate.sessionKey);
       await saveSessionMapping(identity.root, candidate.sessionKey);
-      if (identity.root !== ctx.cwd) await saveSessionMapping(ctx.cwd, candidate.sessionKey);
+      if (identity.root !== canonicalPath(ctx.cwd)) await saveSessionMapping(ctx.cwd, candidate.sessionKey);
       enrollmentRequired = false;
       enrollmentSkipped = false;
       disabledReason = null;

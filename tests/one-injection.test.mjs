@@ -45,9 +45,12 @@ export function makeRuntime(shared, entries = [], header = {}, manager = null) {
     isProjectTrusted: () => true,
     ui: {
       setStatus() {},
-      async select(_title, options) { shared.selects = (shared.selects ?? 0) + 1; return shared.selection ?? options.at(-1); },
+      async select(_title, options) {
+        shared.selects = (shared.selects ?? 0) + 1;
+        return Object.hasOwn(shared, 'selection') ? shared.selection : options.at(-1);
+      },
       async input() { return shared.input ?? ''; },
-      notify() {},
+      notify(message, type) { (shared.notifications ??= []).push({ message, type }); },
     },
     sessionManager: manager ?? {
       getHeader: () => header,
@@ -74,6 +77,7 @@ export function makeRuntime(shared, entries = [], header = {}, manager = null) {
     findManualSession: () => null,
     isGeneratedDirectorySessionKey: () => Boolean(shared.unregistered && !shared.savedMapping),
     projectIdentity: async () => ({ key: 'a'.repeat(64), root: cwd, repoName: 'project' }),
+    canonicalPath: value => value,
     projectCandidatesFor: async () => ({
       identity: { key: 'a'.repeat(64), root: cwd, repoName: 'project' },
       candidates: shared.candidates ?? [],
@@ -340,18 +344,19 @@ test('unknown main projects can be skipped temporarily and enrolled later withou
   const shared = {
     recalls: [], nextMemory: memory, online: true, saveMessages: true, unregistered: true,
     candidates: [{ id: 'formal-project', name: 'Formal Project', sessionKey: 'haitao_formal-project', source: 'directory' }],
-    selection: '本次跳过',
+    selection: '本次跳过项目登记',
   };
   const runtime = makeRuntime(shared);
   await runtime.prompt('请处理这个新项目');
   assert.equal(shared.selects, 1, 'only the real main session may ask for enrollment');
+  assert.match(shared.notifications?.[0]?.message ?? '', /项目登记已取消/);
   assert.equal(shared.bootstraps ?? 0, 0, 'skip must not bootstrap or create a session');
   assert.equal(shared.recalls.length, 0, 'skip must not recall memory');
 
   await runtime.prompt('继续处理');
   assert.equal(shared.selects, 1, '本次跳过 must not repeat the dialog in the same session');
 
-  shared.selection = '推荐：Formal Project（haitao_formal-project）';
+  shared.selection = '推荐：按目录名建立本地绑定：Formal Project（haitao_formal-project）';
   await runtime.commandState.requestEnrollment(runtime.ctx);
   assert.equal(shared.selects, 2, 'explicit enrollment may reopen the dialog');
   assert.deepEqual(shared.savedMapping, { identity: 'a'.repeat(64), sessionName: 'haitao_formal-project' });
@@ -365,6 +370,18 @@ test('unknown main projects can be skipped temporarily and enrolled later withou
   assert.equal(shared.selects, 2, 'a confirmed project reopens without another dialog');
   assert.equal(shared.bootstraps, 2, 'the confirmed mapping connects directly');
   assert.equal(reopened.ctx.sessionManager.getHeader()?.parentSession, undefined);
+});
+
+test('closing the enrollment dialog reports an explicit cancellation', async () => {
+  const shared = {
+    recalls: [], nextMemory: memory, online: true, saveMessages: true, unregistered: true,
+    candidates: [{ id: 'formal-project', name: 'Formal Project', sessionKey: 'haitao_formal-project', source: 'directory' }],
+    selection: undefined,
+  };
+  const runtime = makeRuntime(shared);
+  await runtime.prompt('请处理这个新项目');
+  assert.match(shared.notifications?.[0]?.message ?? '', /项目登记已取消/);
+  assert.equal(shared.bootstraps ?? 0, 0);
 });
 
 test('side, subagent, and ephemeral sessions never open project enrollment dialogs', async () => {

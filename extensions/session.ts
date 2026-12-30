@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { basename, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import type { HonchoConfig, SessionStrategy } from "./config.js";
@@ -7,6 +8,15 @@ import { isReservedProjectSessionName } from "./session-key-policy.ts";
 
 const hash = (value: string): string => createHash("sha256").update(value).digest("hex").slice(0, 8);
 const sanitize = (value: string): string => value.replace(/[^a-zA-Z0-9_-]/g, "_");
+
+export const canonicalPath = (value: string): string => {
+  const resolved = resolve(value);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+};
 const normalizeRemote = (value: string): string => value.trim().replace(/\.git$/, "").replace(/^(https?:\/\/)[^@]+@/, "$1");
 const slugifyProjectId = (value: string): string => value
   .trim()
@@ -41,7 +51,9 @@ const repoNameFromRemote = (remote: string): string | null => {
 export const projectIdentity = async (cwd: string): Promise<ProjectIdentity> => {
   const remote = await execGit(cwd, ["remote", "get-url", "origin"]);
   const rootResult = await execGit(cwd, ["rev-parse", "--show-toplevel"]);
-  const root = rootResult?.code === 0 && rootResult.stdout.trim() ? resolve(rootResult.stdout.trim()) : resolve(cwd);
+  const root = rootResult?.code === 0 && rootResult.stdout.trim()
+    ? canonicalPath(rootResult.stdout.trim())
+    : canonicalPath(cwd);
   const normalizedRemote = remote?.code === 0 && remote.stdout.trim() ? normalizeRemote(remote.stdout) : null;
   const source = normalizedRemote ? `remote:${normalizedRemote}` : `path:${root}`;
   return {
@@ -97,12 +109,12 @@ export const projectCandidatesFor = async (
 };
 
 export const findManualSession = (cwd: string, sessions: Record<string, string>): string | null => {
-  const normalizedCwd = resolve(cwd);
+  const normalizedCwd = canonicalPath(cwd);
   let best: { path: string; session: string } | null = null;
 
   for (const [path, session] of Object.entries(sessions)) {
     if (!session) continue;
-    const normalizedPath = resolve(path);
+    const normalizedPath = canonicalPath(path);
     const matches = normalizedCwd === normalizedPath || normalizedCwd.startsWith(`${normalizedPath}${sep}`);
     if (matches && (!best || normalizedPath.length > best.path.length)) {
       best = { path: normalizedPath, session };
@@ -133,8 +145,17 @@ const branchName = async (cwd: string): Promise<string | null> => {
   return null;
 };
 
-const directoryKey = (cwd: string): string =>
-  sanitize(`dir_${cwd.split("/").pop() ?? "project"}_${hash(cwd)}`);
+const directoryKeyForPath = (path: string): string =>
+  sanitize(`dir_${path.split("/").pop() ?? "project"}_${hash(path)}`);
+
+const directoryKey = (cwd: string): string => directoryKeyForPath(canonicalPath(cwd));
+
+const lexicalDirectorySessionKey = (cwd: string, peerName: string, sessionPeerPrefix: boolean): string | null => {
+  const lexical = resolve(cwd);
+  if (lexical === canonicalPath(cwd)) return null;
+  const key = directoryKeyForPath(lexical);
+  return sessionPeerPrefix ? sanitize(`${peerName}_${key}`) : key;
+};
 
 const MAX_LEGACY_SESSION_ALIASES = 6;
 
@@ -169,6 +190,8 @@ export const legacySessionKeysFor = (
     && findManualSession(cwd, config.sessions)
   ) {
     candidates.push(directorySessionKey(cwd, config.peerName, Boolean(config.sessionPeerPrefix)));
+    const lexicalKey = lexicalDirectorySessionKey(cwd, config.peerName, Boolean(config.sessionPeerPrefix));
+    if (lexicalKey) candidates.push(lexicalKey);
   }
 
   const result: string[] = [];
